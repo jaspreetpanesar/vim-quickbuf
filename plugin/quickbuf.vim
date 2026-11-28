@@ -45,7 +45,7 @@ call s:setup_config_value('debug', 0)
 "--------------------------------------------------
 let s:aliases = {}
 let s:buffercache = []
-let s:hasfzf = executable('fzf')
+let s:hasskim = executable('sk')
 let s:hasfuzzy = exists('*matchfuzzy')
                \ && has('nvim-0.12')
 
@@ -148,7 +148,7 @@ function! s:Expression._match() abort
          \ : self.hasflag_searchtext()    ? s:enum_selectionmode.textmatch
          \ : self.hasflag_altmatch()      ? s:enum_selectionmode.filepath
          \ : self.is_number()             ? s:enum_selectionmode.bufnr
-         \ : s:hasfzf && self.is_quoted() ? s:enum_selectionmode.fzf
+         \ : s:hasskim                    ? s:enum_selectionmode.skim
          \ : s:hasfuzzy                   ? s:enum_selectionmode.fuzzy
          \ : g:QuickBuf_fallback
 
@@ -193,6 +193,7 @@ function! s:Expression._match() abort
         call s:matchfor_func_refs[mode](results, userinput, {
             \ 'includecurrentbuffer': self.hasflag_includecurrentbuffer(),
             \ 'includedeletedbuffer': self.hasflag_bang(),
+            \ 'nofuzzy': self.is_quoted(),
             \ })
 
         call s:debug('selection mode = '.mode, results)
@@ -538,12 +539,7 @@ function! s:matchfor_textinbufs(results, value, opts={}) abort
 endfunction
 
 
-function! s:matchfor_fzfbuffers(results, value, opts={}) abort
-    if !executable('fzf')
-        call s:show_error('fzf executable cannot be found')
-        throw 'terminate'
-    endif
-
+function! s:matchfor_skimbuffers(results, value, opts={}) abort
     let mybufnr = a:opts->get('includecurrentbuffer', 0) ? v:null : bufnr()
     let allbufs = getbufinfo({'buflisted':1})
     call map(filter(allbufs, {_,val -> !empty(val.name) && val.bufnr != mybufnr}), {_,val -> val.name})
@@ -557,11 +553,14 @@ function! s:matchfor_fzfbuffers(results, value, opts={}) abort
 
     let trycount = 1
     while 1
-        let cmd = 'fzf -i -f "' . escape(a:value, '"$') . '"'
+                " --last-match --reverse
+        let cmd = 'sk --algo ari --typos --scheme path --case ignore'..
+                \ (a:opts->get('nofuzzy', 0) ? ' --exact ' : '')..
+                \ ' --filter "'..escape(a:value, '"$')..'"'
             " need to escape quotes and $ for fish shell
             " todo should we do this in s:systemcall() ?
         let matches = s:systemcall2(cmd, bufs)
-        call s:debug(cmd, 'fzf-matches='.string(matches), 'fzf-buflist='.string(bufs))
+        call s:debug(cmd, 'skim-matches='.string(matches), 'skim-buflist='.string(bufs))
 
         if !empty(matches)
             break
@@ -616,7 +615,7 @@ let s:enum_selectionmode = {
     \ 'bufnr'    : 3,
     \ 'noname'   : 4,
     \ 'textmatch': 5,
-    \ 'fzf'      : 6,
+    \ 'skim'     : 6,
     \ 'fuzzy'    : 7,
     \ }
 
@@ -628,7 +627,7 @@ let s:matchfor_func_refs = [
     \ function('s:matchfor_buffernumber'),
     \ function('s:matchfor_nonamebufs'),
     \ function('s:matchfor_textinbufs'),
-    \ function('s:matchfor_fzfbuffers'),
+    \ function('s:matchfor_skimbuffers'),
     \ function('s:matchfor_fuzzymatch'),
     \ ]
 
@@ -955,7 +954,7 @@ function! s:systemcall(cmd, items)
 endfunction
 
 fu! s:systemcall2(cmd, items) abort
-    return systemlist(a:cmd, join(a:items, "\n"))
+    return systemlist(a:cmd, a:items)
 endfu
 
 if g:QuickBuf_debug == 0
