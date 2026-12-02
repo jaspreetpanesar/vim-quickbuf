@@ -551,8 +551,8 @@ function! s:matchfor_skimbuffers(results, value, opts={}) abort
     " convert to relative paths to current directory (ie. short path)
     let bufs = map(copy(allbufs), {_,val -> fnamemodify(val, ':.')})
 
-    let trycount = 1
-    while 1
+    let run = empty(a:value) ? 0 : 2
+    for count in range(run)
                 " --last-match --reverse
         let cmd = 'sk --algo ari --typos --scheme path --case ignore'..
                 \ (a:opts->get('nofuzzy', 0) ? ' --exact ' : '')..
@@ -564,19 +564,16 @@ function! s:matchfor_skimbuffers(results, value, opts={}) abort
 
         if !empty(matches)
             break
-        elseif trycount == 1
+        elseif count == 1
             " if no matches the first time, try again with full path
             let bufs = allbufs
             call s:debug('retrying with full paths')
         else
             return
         endif
+    endfor
 
-        let trycount += 1
-
-    endwhile
-
-    for m in matches
+    for m in (run ? matches : bufs)
         " we want to show the result as the short path
         let short = fnamemodify(m, ':.')
         call add(a:results, s:new_match_item(short, bufnr(m), short))
